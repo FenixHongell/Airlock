@@ -1,2 +1,13 @@
 /keys
+
 .idea/
+
+build/
+managed_components/
+node_modules/
+__pycache__/
+
+sdkconfig
+sdkconfig.old
+sdkconfig.local
+EOF

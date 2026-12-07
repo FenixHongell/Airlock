@@ -1,0 +1,17 @@
+name: firmware
+on: [push, pull_request]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Refuse security settings in the dev config
+        run: |
+          if grep -E 'CONFIG_SECURE_BOOT=y|CONFIG_SECURE_FLASH_ENC_ENABLED=y' firmware-idf/sdkconfig.defaults; then
+            echo "Security eFuse settings must not be enabled in the dev config"; exit 1
+          fi
+      - uses: espressif/esp-idf-ci-action@v1
+        with:
+          esp_idf_version: v6.1.1
+          target: esp32s3
+          path: firmware-idf
