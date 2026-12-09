@@ -1,17 +1,34 @@
 package main
 
 import (
+	"flag"
 	"log"
 	"net/http"
+	"time"
 )
 
-const port = ":8080"
+type server struct {
+	releasesDir     string
+	versionManifest string
+}
 
 func main() {
-	mux := http.NewServeMux()
-	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte("Hello, World!"))
-	})
-	log.Println("listening on " + port)
-	log.Fatal(http.ListenAndServe(port, mux))
+
+	addr := flag.String("addr", ":8070", "address to listen on")
+	certFile := flag.String("cert", "server.crt", "path to the TLS certificate")
+	keyFile := flag.String("key", "keys/server.key", "path to the TLS private key")
+	releasesDir := flag.String("releases", "releases", "folder containing release folders and current version manifest")
+	versionManifest := flag.String("versionManifest", "current.json", "file name of the current version manifest")
+	flag.Parse()
+
+	s := &server{releasesDir: *releasesDir, versionManifest: *versionManifest}
+
+	mux := s.routes()
+	srv := &http.Server{
+		Addr:              *addr,
+		Handler:           mux,
+		ReadHeaderTimeout: 5 * time.Second,
+	}
+	log.Println("listening on " + *addr)
+	log.Fatal(srv.ListenAndServeTLS(*certFile, *keyFile))
 }
