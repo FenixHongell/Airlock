@@ -1,6 +1,7 @@
 package main
 
 import (
+	"airlock/internal/release"
 	"encoding/json"
 	"errors"
 	"log"
@@ -9,20 +10,9 @@ import (
 	"path/filepath"
 )
 
-type currentRelease struct {
-	Version string `json:"version"`
-}
-
 type updateResponse struct {
 	Version  string `json:"version"`
 	URL      string `json:"url"`
-	Size     int64  `json:"size"`
-	SHA256   string `json:"sha256"`
-	Hardware string `json:"hardware"`
-}
-
-type releaseManifest struct {
-	Version  string `json:"version"`
 	Size     int64  `json:"size"`
 	SHA256   string `json:"sha256"`
 	Hardware string `json:"hardware"`
@@ -40,12 +30,12 @@ func (s *server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	currentDeviceVersion := q.Get("current")
 	hardware := q.Get("hardware")
 
-	if !versionPattern.MatchString(currentDeviceVersion) || !hardwarePattern.MatchString(hardware) {
+	if !release.VersionPattern.MatchString(currentDeviceVersion) || !release.HardwarePattern.MatchString(hardware) {
 		http.Error(w, "invalid query parameters", http.StatusBadRequest)
 		return
 	}
 
-	current, err := readJSON[currentRelease](filepath.Join(s.releasesDir, s.versionManifest))
+	current, err := release.LoadCurrent(s.releasesDir)
 	if err != nil {
 		log.Printf("loading current release: %v", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
@@ -57,7 +47,7 @@ func (s *server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	manifest, err := readJSON[releaseManifest](filepath.Join(s.releasesDir, current.Version, "manifest.json"))
+	manifest, err := release.LoadManifest(s.releasesDir, current.Version)
 
 	if err != nil {
 		log.Printf("loading manifest for %s: %v", err, current.Version)
@@ -96,12 +86,12 @@ func (s *server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 func (s *server) handleFirmware(w http.ResponseWriter, r *http.Request) {
 	version := r.PathValue("version")
 
-	if !versionPattern.MatchString(version) {
+	if !release.VersionPattern.MatchString(version) {
 		http.Error(w, "invalid version", http.StatusBadRequest)
 		return
 	}
 
-	path := filepath.Join(s.releasesDir, version, s.firmwareFileName)
+	path := filepath.Join(s.releasesDir, version, release.FirmwareFile)
 
 	f, err := os.Open(path)
 	if err != nil {
@@ -126,5 +116,5 @@ func (s *server) handleFirmware(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-	http.ServeContent(w, r, s.firmwareFileName, info.ModTime(), f)
+	http.ServeContent(w, r, release.FirmwareFile, info.ModTime(), f)
 }
