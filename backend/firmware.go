@@ -2,8 +2,10 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"log"
 	"net/http"
+	"os"
 	"path/filepath"
 )
 
@@ -92,5 +94,37 @@ func (s *server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) handleFirmware(w http.ResponseWriter, r *http.Request) {
+	version := r.PathValue("version")
 
+	if !versionPattern.MatchString(version) {
+		http.Error(w, "invalid version", http.StatusBadRequest)
+		return
+	}
+
+	path := filepath.Join(s.releasesDir, version, s.firmwareFileName)
+
+	f, err := os.Open(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			http.Error(w, "firmware not found", http.StatusNotFound)
+			return
+		}
+
+		log.Printf("opening firmware file: %v", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+
+	defer f.Close()
+
+	info, err := f.Stat()
+	if err != nil {
+		log.Printf("getting firmware file info: %v", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	http.ServeContent(w, r, s.firmwareFileName, info.ModTime(), f)
 }
