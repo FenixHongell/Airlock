@@ -1,6 +1,8 @@
 package release
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -42,5 +44,33 @@ func TestHardwarePattern(t *testing.T) {
 		if got != tc.want {
 			t.Errorf("hardwarePattern.MatchString(%q) = %v, want %v", tc.input, got, tc.want)
 		}
+	}
+}
+
+func TestWriteJSONAtomic(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, CurrentFile)
+
+	if err := writeJSONAtomic(path, Current{Version: "0.1.0"}); err != nil {
+		t.Fatalf("first write: %v", err)
+	}
+	if err := writeJSONAtomic(path, Current{Version: "0.1.1"}); err != nil {
+		t.Fatalf("second write: %v", err)
+	}
+
+	got, err := readJSON[Current](path)
+	if err != nil {
+		t.Fatalf("reading back: %v", err)
+	}
+	if got.Version != "0.1.1" {
+		t.Errorf("version = %q, want %q", got.Version, "0.1.1")
+	}
+
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatalf("listing %s: %v", dir, err)
+	}
+	if len(entries) != 1 {
+		t.Errorf("found %d files, want only %s", len(entries), CurrentFile)
 	}
 }
