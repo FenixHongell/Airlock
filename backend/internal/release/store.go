@@ -1,8 +1,11 @@
 package release
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 )
@@ -78,4 +81,34 @@ func writeJSONAtomic(path string, v any) error {
 
 	ok = true
 	return nil
+}
+
+// copyAndHash copies the file at src to a new file at dst and returns the
+// number of bytes copied and their SHA-256 as lowercase hex.
+func copyAndHash(src string, dst string) (int64, string, error) {
+	in, err := os.Open(src)
+	if err != nil {
+		return 0, "", fmt.Errorf("opening %s: %w", src, err)
+	}
+	defer in.Close()
+
+	out, err := os.Create(dst)
+	if err != nil {
+		return 0, "", fmt.Errorf("creating %s: %w", dst, err)
+	}
+	defer out.Close()
+
+	h := sha256.New()
+	n, err := io.Copy(io.MultiWriter(out, h), in)
+	if err != nil {
+		return 0, "", fmt.Errorf("copying %s: %w", src, err)
+	}
+	if err := out.Sync(); err != nil {
+		return 0, "", fmt.Errorf("syncing %s: %w", dst, err)
+	}
+	if err := out.Close(); err != nil {
+		return 0, "", fmt.Errorf("closing %s: %w", dst, err)
+	}
+
+	return n, hex.EncodeToString(h.Sum(nil)), nil
 }
