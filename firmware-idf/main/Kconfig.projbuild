@@ -42,3 +42,19 @@ menu "Example Configuration"
             Maximum time for reception
 
 endmenu
+
+menu "Airlock"
+
+    config AIRLOCK_SERVER_URL
+        string "Update server base URL"
+        default "https://192.168.1.50:8070"
+        help
+            Base URL of the Airlock update server, without a trailing slash.
+
+    config AIRLOCK_HARDWARE
+        string "Hardware identifier"
+        default "esp32s3-devkitc-1"
+        help
+            Sent to the server so it only offers firmware built for this board.
+
+endmenu

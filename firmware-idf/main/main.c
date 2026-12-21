@@ -23,6 +23,7 @@
 #include "driver/gpio.h"
 #include "protocol_examples_common.h"
 #include "errno.h"
+#include "esp_mac.h"
 
 #if CONFIG_EXAMPLE_CONNECT_WIFI
 #include "esp_wifi.h"
@@ -31,7 +32,7 @@
 #define BUFFSIZE 1024
 #define HASH_LEN 32 /* SHA-256 digest length */
 
-static const char *TAG = "native_ota_example";
+static const char *TAG = "airlock";
 /*an ota data write buffer ready to write to the flash*/
 static char ota_write_data[BUFFSIZE + 1] = { 0 };
 extern const uint8_t server_cert_pem_start[] asm("_binary_ca_cert_pem_start");
@@ -273,9 +274,35 @@ static bool diagnostic(void)
     return diagnostic_is_ok;
 }
 
+/* Writes the factory MAC address as 12 lowercase hex characters,
+ * e.g. "a1b2c3d4e5f6", into out. out must have room for at least 13 bytes. */
+static esp_err_t get_device_id(char *out, size_t out_len)
+{
+    uint8_t mac[6];
+    esp_err_t err = esp_efuse_mac_get_default(mac);
+    if (err != ESP_OK) {
+        return err;
+    }
+
+    int n = snprintf(out, out_len, "%02x%02x%02x%02x%02x%02x",
+                     mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+    if (n < 0 || (size_t)n >= out_len) {
+        return ESP_ERR_INVALID_SIZE;
+    }
+    return ESP_OK;
+}
+
 void app_main(void)
 {
     ESP_LOGI(TAG, "OTA example app_main start");
+
+    char device_id[13];
+    err = get_device_id(device_id, sizeof(device_id));
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "Failed to read device ID: %s", esp_err_to_name(err));
+        task_fatal_error();
+    }
+    ESP_LOGI(TAG, "Device ID: %s", device_id);
 
     uint8_t sha_256[HASH_LEN] = { 0 };
     esp_partition_t partition;
