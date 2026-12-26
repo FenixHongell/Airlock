@@ -40,6 +40,13 @@ extern const uint8_t server_cert_pem_end[] asm("_binary_ca_cert_pem_end");
 
 #define OTA_URL_SIZE 256
 
+/* 12 lowercase hex characters plus the terminating NUL. */
+#define DEVICE_ID_LEN 13
+
+/* Lives for the whole program, so the update task can keep the pointer it
+ * is given for as long as it runs. Empty string means "not available". */
+static char s_device_id[DEVICE_ID_LEN];
+
 static void http_cleanup(esp_http_client_handle_t client)
 {
     esp_http_client_close(client);
@@ -78,12 +85,13 @@ static void infinite_loop(void)
 
 static void ota_example_task(void *pvParameter)
 {
+    const char *device_id = (const char *)pvParameter;
     esp_err_t err;
     /* update handle : set by esp_ota_begin(), must be freed via esp_ota_end() */
     esp_ota_handle_t update_handle = 0 ;
     const esp_partition_t *update_partition = NULL;
 
-    ESP_LOGI(TAG, "Starting OTA example task");
+    ESP_LOGI(TAG, "Starting OTA example task for device %s", device_id);
 
     const esp_partition_t *configured = esp_ota_get_boot_partition();
     const esp_partition_t *running = esp_ota_get_running_partition();
@@ -278,6 +286,11 @@ static bool diagnostic(void)
  * e.g. "a1b2c3d4e5f6", into out. out must have room for at least 13 bytes. */
 static esp_err_t get_device_id(char *out, size_t out_len)
 {
+#if CONFIG_AIRLOCK_TEST_DEVICE_ID_FAILURE
+    (void)out;
+    (void)out_len;
+    return ESP_FAIL;
+#endif
     uint8_t mac[6];
     esp_err_t err = esp_efuse_mac_get_default(mac);
     if (err != ESP_OK) {
@@ -295,14 +308,6 @@ static esp_err_t get_device_id(char *out, size_t out_len)
 void app_main(void)
 {
     ESP_LOGI(TAG, "OTA example app_main start");
-
-    char device_id[13];
-    err = get_device_id(device_id, sizeof(device_id));
-    if (err != ESP_OK) {
-        ESP_LOGE(TAG, "Failed to read device ID: %s", esp_err_to_name(err));
-        task_fatal_error();
-    }
-    ESP_LOGI(TAG, "Device ID: %s", device_id);
 
     uint8_t sha_256[HASH_LEN] = { 0 };
     esp_partition_t partition;
@@ -341,8 +346,18 @@ void app_main(void)
         }
     }
 
+    /* Read the ID only after the trial-image check above, so a failure here
+     * can never leave new firmware unconfirmed and not rolled back. */
+    esp_err_t err = get_device_id(s_device_id, sizeof(s_device_id));
+    if (err != ESP_OK) {
+        s_device_id[0] = '\0';
+        ESP_LOGE(TAG, "Failed to read device ID: %s", esp_err_to_name(err));
+    } else {
+        ESP_LOGI(TAG, "Device ID: %s", s_device_id);
+    }
+
     // Initialize NVS.
-    esp_err_t err = nvs_flash_init();
+    err = nvs_flash_init();
     if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
         // OTA app partition table has a smaller NVS partition size than the non-OTA
         // partition table. This size mismatch may cause NVS initialization to fail.
@@ -368,5 +383,11 @@ void app_main(void)
     esp_wifi_set_ps(WIFI_PS_NONE);
 #endif // CONFIG_EXAMPLE_CONNECT_WIFI
 
-    xTaskCreate(&ota_example_task, "ota_example_task", 8192, NULL, 5, NULL);
+    if (s_device_id[0] == '\0') {
+        /* The server rejects requests without a valid ID, so checking for
+         * updates is pointless. Keep the board running on this firmware. */
+        ESP_LOGW(TAG, "No device ID, update checks disabled until next boot");
+        return;
+    }
+    xTaskCreate(&ota_example_task, "ota_example_task", 8192, s_device_id, 5, NULL);
 }

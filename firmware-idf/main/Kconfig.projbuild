@@ -57,4 +57,11 @@ menu "Airlock"
         help
             Sent to the server so it only offers firmware built for this board.
 
+    config AIRLOCK_TEST_DEVICE_ID_FAILURE
+        bool "Test: make reading the device ID fail"
+        default n
+        help
+            For testing only. get_device_id() always fails, so you can check
+            that the board logs the error and keeps running.
+
 endmenu
